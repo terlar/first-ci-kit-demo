@@ -2,6 +2,7 @@ jobs:
   mirror:
     env:
       GITLAB_MIRROR_TOKEN: ${{ secrets.GITLAB_MIRROR_TOKEN }}
+    environment: gitlab
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
