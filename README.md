@@ -30,6 +30,8 @@ dev/
     settings.nix      # Default pipeline: CI backend settings and jobSet layout
     profile-tofu.nix  # profile-tofu pipeline: plan+deploy jobs and runner config
     factory.nix       # Stack topology wiring: stacks, defaultJobFactory
+    checks.nix        # Matrix-mode checks factory: tf, shell and docs variants
+    mirror.nix        # Mirror pipeline: pushes main to the GitLab copy
   stacks.nix          # Stack/component/deployment topology and cross-stack needs
   flake.nix           # Dev partition flake; declares first-ci-kit input
   flake-module.nix    # Pre-commit hooks that regenerate CI files on change
