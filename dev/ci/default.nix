@@ -4,5 +4,6 @@
     ./settings.nix
     ./factory.nix
     ./checks.nix
+    ./mirror.nix
   ];
 }

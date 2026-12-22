@@ -1,0 +1,16 @@
+jobs:
+  mirror:
+    env:
+      GITLAB_MIRROR_TOKEN: ${{ secrets.GITLAB_MIRROR_TOKEN }}
+    environment: gitlab
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: git push "https://oauth2:${GITLAB_MIRROR_TOKEN}@gitlab.com/terlar/first-ci-kit-demo.git" HEAD:refs/heads/main
+name: Mirror
+"on":
+  push:
+    branches:
+      - main
