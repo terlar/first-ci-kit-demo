@@ -74,6 +74,7 @@
     jobs = {
       plan = {
         tags = [ "profile:tofu" ];
+        gitlab-ci.rules = "$[[ inputs.rules ]]";
         env.TF_IN_AUTOMATION = "1";
         gitlab-ci.needs = "$[[ inputs.plan_needs ]]";
         commands = [
@@ -90,6 +91,7 @@
 
       deploy = {
         tags = [ "profile:tofu" ];
+        gitlab-ci.rules = "$[[ inputs.deploy_rules ]]";
         # Deploy only from pushes (the caller's event); pull requests just plan.
         github-actions."if" = "\${{ github.event_name == 'push' }}";
         env.TF_IN_AUTOMATION = "1";
