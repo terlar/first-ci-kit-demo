@@ -55,11 +55,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1780559813,
-        "narHash": "sha256-0AXDCRvlYMSaMblDvdK1DZEmFVBLlPHgQDKx3Ta2iiE=",
+        "lastModified": 1797942855,
+        "narHash": "sha256-KgS5Poq3S8dPLz1oQr8FgNcabuQ3JKgSjhSKyBR+SVY=",
         "owner": "terlar",
         "repo": "first-ci-kit",
-        "rev": "313956c495664e15e1944e1c6efd35c69267a637",
+        "rev": "195f916b67b4a54fbb4e3c533a8ef81b1b81dd18",
         "type": "github"
       },
       "original": {

@@ -1,3 +1,85 @@
+checks:
+  before_script:
+    - |-
+      # Convert a changes.paths glob to an ERE (unanchored).
+      # Use placeholders for ** patterns first, then convert *, then restore
+      # placeholders — this prevents the * in ERE replacements (e.g. .*)
+      # from being incorrectly re-converted by the s|\*|[^/]*| step.
+      #   /**/   →  /(.*/)?   (zero or more intermediate directories)
+      #   /**    →  (/.*)?    (optional slash + anything, at end)
+      #   **/    →  (.*/)?    (zero or more leading directories)
+      #   **     →  .*        (any characters including slashes)
+      #   *      →  [^/]*     (any characters within a single path component)
+      #   .      →  \.        (literal dot)
+      glob_to_regex() {
+      	printf '%s' "$1" |
+      		sed \
+      			-e 's/\./\\./g' \
+      			-e 's|/\*\*/|__DIRANY__|g' \
+      			-e 's|/\*\*|__SLASHANY__|g' \
+      			-e 's|\*\*/|__ANYSLASH__|g' \
+      			-e 's|\*\*|__ANYANY__|g' \
+      			-e 's|\*|[^/]*|g' \
+      			-e 's|__DIRANY__|/(.*/)?|g' \
+      			-e 's|__SLASHANY__|(/.*)?|g' \
+      			-e 's|__ANYSLASH__|(.*/)?|g' \
+      			-e 's|__ANYANY__|.*|g'
+      }
+
+      case "$variant" in
+      docs) set -- 'docs/**' README.md 'dev/ci/**' ;;
+      shell) set -- '**/*.sh' 'dev/ci/**' ;;
+      tf) set -- 'terraform/**/*.tf' 'dev/ci/**' ;;
+      *) set -- ;;
+      esac
+      command -v sed >/dev/null || set --
+      re=""
+      for glob; do re="${re:+$re|}$(glob_to_regex "$glob")"; done
+      [ -n "$re" ] && re="^($re)$"
+      base="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-$CI_COMMIT_BEFORE_SHA}"
+      if [ -n "$re" ] && [ -n "$base" ] && [ "${base#0000000}" = "$base" ] &&
+        git fetch --quiet --depth=1 origin "$base" &&
+        files=$(git diff --name-only "$base" HEAD) &&
+        ! printf '%s\n' "$files" | grep -qE "$re"; then
+        echo "No changes for variant $variant, skipping."
+        exit 0
+      fi
+  image: nixos/nix
+  parallel:
+    matrix:
+      - check:
+          - docs
+        variant:
+          - docs
+      - check:
+          - shell
+        variant:
+          - shell
+      - check:
+          - tf
+        variant:
+          - tf
+  rules:
+    - changes:
+        compare_to: $CI_DEFAULT_BRANCH
+        paths:
+          - terraform/**/*.tf
+          - dev/ci/**/*
+          - '**/*.sh'
+          - docs/**/*
+          - README.md
+      if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
+    - changes:
+        paths:
+          - terraform/**/*.tf
+          - dev/ci/**/*
+          - '**/*.sh'
+          - docs/**/*
+          - README.md
+      if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - echo running check ${check}
+  stage: main
 default:
   image: alpine
 include:
@@ -6,8 +88,8 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/cluster/control-plane/**
-              - terraform/modules/component/**
+              - terraform/cluster/control-plane/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: dev
       plan_needs:
@@ -21,13 +103,13 @@ include:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/cluster/control-plane/**
-              - terraform/modules/component/**
+              - terraform/cluster/control-plane/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/cluster/control-plane/**
-              - terraform/modules/component/**
+              - terraform/cluster/control-plane/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: cluster
     local: gitlab-templates/profile-tofu/template.yml
@@ -36,8 +118,8 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/cluster/control-plane/**
-              - terraform/modules/component/**
+              - terraform/cluster/control-plane/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: stg
       plan_needs:
@@ -51,13 +133,13 @@ include:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/cluster/control-plane/**
-              - terraform/modules/component/**
+              - terraform/cluster/control-plane/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/cluster/control-plane/**
-              - terraform/modules/component/**
+              - terraform/cluster/control-plane/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: cluster
     local: gitlab-templates/profile-tofu/template.yml
@@ -66,8 +148,8 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/cluster/node-pools/**
-              - terraform/modules/component/**
+              - terraform/cluster/node-pools/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: dev
       plan_needs:
@@ -78,13 +160,13 @@ include:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/cluster/node-pools/**
-              - terraform/modules/component/**
+              - terraform/cluster/node-pools/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/cluster/node-pools/**
-              - terraform/modules/component/**
+              - terraform/cluster/node-pools/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: cluster
     local: gitlab-templates/profile-tofu/template.yml
@@ -93,8 +175,8 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/cluster/node-pools/**
-              - terraform/modules/component/**
+              - terraform/cluster/node-pools/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: stg
       plan_needs:
@@ -105,13 +187,13 @@ include:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/cluster/node-pools/**
-              - terraform/modules/component/**
+              - terraform/cluster/node-pools/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/cluster/node-pools/**
-              - terraform/modules/component/**
+              - terraform/cluster/node-pools/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: cluster
     local: gitlab-templates/profile-tofu/template.yml
@@ -120,8 +202,8 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/database/postgres/**
-              - terraform/modules/component/**
+              - terraform/database/postgres/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: dev
       plan_needs:
@@ -138,13 +220,13 @@ include:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/database/postgres/**
-              - terraform/modules/component/**
+              - terraform/database/postgres/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/database/postgres/**
-              - terraform/modules/component/**
+              - terraform/database/postgres/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: database
     local: gitlab-templates/profile-tofu/template.yml
@@ -153,8 +235,8 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/database/postgres/**
-              - terraform/modules/component/**
+              - terraform/database/postgres/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: stg
       plan_needs:
@@ -171,13 +253,13 @@ include:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/database/postgres/**
-              - terraform/modules/component/**
+              - terraform/database/postgres/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/database/postgres/**
-              - terraform/modules/component/**
+              - terraform/database/postgres/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: database
     local: gitlab-templates/profile-tofu/template.yml
@@ -186,8 +268,8 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/database/redis/**
-              - terraform/modules/component/**
+              - terraform/database/redis/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: dev
       plan_needs:
@@ -201,13 +283,13 @@ include:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/database/redis/**
-              - terraform/modules/component/**
+              - terraform/database/redis/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/database/redis/**
-              - terraform/modules/component/**
+              - terraform/database/redis/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: database
     local: gitlab-templates/profile-tofu/template.yml
@@ -216,8 +298,8 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/database/redis/**
-              - terraform/modules/component/**
+              - terraform/database/redis/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: stg
       plan_needs:
@@ -231,13 +313,13 @@ include:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/database/redis/**
-              - terraform/modules/component/**
+              - terraform/database/redis/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/database/redis/**
-              - terraform/modules/component/**
+              - terraform/database/redis/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: database
     local: gitlab-templates/profile-tofu/template.yml
@@ -246,21 +328,22 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/networking/dns/**
-              - terraform/modules/component/**
+              - terraform/networking/dns/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: dev
+      plan_needs: []
       rules:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/networking/dns/**
-              - terraform/modules/component/**
+              - terraform/networking/dns/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/networking/dns/**
-              - terraform/modules/component/**
+              - terraform/networking/dns/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: networking
     local: gitlab-templates/profile-tofu/template.yml
@@ -269,21 +352,22 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/networking/dns/**
-              - terraform/modules/component/**
+              - terraform/networking/dns/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: stg
+      plan_needs: []
       rules:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/networking/dns/**
-              - terraform/modules/component/**
+              - terraform/networking/dns/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/networking/dns/**
-              - terraform/modules/component/**
+              - terraform/networking/dns/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: networking
     local: gitlab-templates/profile-tofu/template.yml
@@ -292,21 +376,22 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/networking/vpc/**
-              - terraform/modules/component/**
+              - terraform/networking/vpc/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: dev
+      plan_needs: []
       rules:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/networking/vpc/**
-              - terraform/modules/component/**
+              - terraform/networking/vpc/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/networking/vpc/**
-              - terraform/modules/component/**
+              - terraform/networking/vpc/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: networking
     local: gitlab-templates/profile-tofu/template.yml
@@ -315,21 +400,22 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/networking/vpc/**
-              - terraform/modules/component/**
+              - terraform/networking/vpc/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: stg
+      plan_needs: []
       rules:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/networking/vpc/**
-              - terraform/modules/component/**
+              - terraform/networking/vpc/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/networking/vpc/**
-              - terraform/modules/component/**
+              - terraform/networking/vpc/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: networking
     local: gitlab-templates/profile-tofu/template.yml
@@ -338,8 +424,8 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/observability/alerting/**
-              - terraform/modules/component/**
+              - terraform/observability/alerting/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: dev
       plan_needs:
@@ -350,13 +436,13 @@ include:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/observability/alerting/**
-              - terraform/modules/component/**
+              - terraform/observability/alerting/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/observability/alerting/**
-              - terraform/modules/component/**
+              - terraform/observability/alerting/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: observability
     local: gitlab-templates/profile-tofu/template.yml
@@ -365,8 +451,8 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/observability/alerting/**
-              - terraform/modules/component/**
+              - terraform/observability/alerting/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: stg
       plan_needs:
@@ -377,13 +463,13 @@ include:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/observability/alerting/**
-              - terraform/modules/component/**
+              - terraform/observability/alerting/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/observability/alerting/**
-              - terraform/modules/component/**
+              - terraform/observability/alerting/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: observability
     local: gitlab-templates/profile-tofu/template.yml
@@ -392,8 +478,8 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/observability/logging/**
-              - terraform/modules/component/**
+              - terraform/observability/logging/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: dev
       plan_needs:
@@ -407,13 +493,13 @@ include:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/observability/logging/**
-              - terraform/modules/component/**
+              - terraform/observability/logging/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/observability/logging/**
-              - terraform/modules/component/**
+              - terraform/observability/logging/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: observability
     local: gitlab-templates/profile-tofu/template.yml
@@ -422,8 +508,8 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/observability/logging/**
-              - terraform/modules/component/**
+              - terraform/observability/logging/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: stg
       plan_needs:
@@ -437,13 +523,13 @@ include:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/observability/logging/**
-              - terraform/modules/component/**
+              - terraform/observability/logging/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/observability/logging/**
-              - terraform/modules/component/**
+              - terraform/observability/logging/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: observability
     local: gitlab-templates/profile-tofu/template.yml
@@ -452,8 +538,8 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/observability/metrics/**
-              - terraform/modules/component/**
+              - terraform/observability/metrics/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: dev
       plan_needs:
@@ -467,13 +553,13 @@ include:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/observability/metrics/**
-              - terraform/modules/component/**
+              - terraform/observability/metrics/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/observability/metrics/**
-              - terraform/modules/component/**
+              - terraform/observability/metrics/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: observability
     local: gitlab-templates/profile-tofu/template.yml
@@ -482,8 +568,8 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/observability/metrics/**
-              - terraform/modules/component/**
+              - terraform/observability/metrics/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: stg
       plan_needs:
@@ -497,13 +583,13 @@ include:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/observability/metrics/**
-              - terraform/modules/component/**
+              - terraform/observability/metrics/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/observability/metrics/**
-              - terraform/modules/component/**
+              - terraform/observability/metrics/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: observability
     local: gitlab-templates/profile-tofu/template.yml
@@ -512,8 +598,8 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/platform-services/cert-manager/**
-              - terraform/modules/component/**
+              - terraform/platform-services/cert-manager/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: dev
       plan_needs:
@@ -530,13 +616,13 @@ include:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/platform-services/cert-manager/**
-              - terraform/modules/component/**
+              - terraform/platform-services/cert-manager/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/platform-services/cert-manager/**
-              - terraform/modules/component/**
+              - terraform/platform-services/cert-manager/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: platform-services
     local: gitlab-templates/profile-tofu/template.yml
@@ -545,8 +631,8 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/platform-services/cert-manager/**
-              - terraform/modules/component/**
+              - terraform/platform-services/cert-manager/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: stg
       plan_needs:
@@ -563,13 +649,13 @@ include:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/platform-services/cert-manager/**
-              - terraform/modules/component/**
+              - terraform/platform-services/cert-manager/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/platform-services/cert-manager/**
-              - terraform/modules/component/**
+              - terraform/platform-services/cert-manager/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: platform-services
     local: gitlab-templates/profile-tofu/template.yml
@@ -578,8 +664,8 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/platform-services/ingress/**
-              - terraform/modules/component/**
+              - terraform/platform-services/ingress/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: dev
       plan_needs:
@@ -596,13 +682,13 @@ include:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/platform-services/ingress/**
-              - terraform/modules/component/**
+              - terraform/platform-services/ingress/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/platform-services/ingress/**
-              - terraform/modules/component/**
+              - terraform/platform-services/ingress/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: platform-services
     local: gitlab-templates/profile-tofu/template.yml
@@ -611,8 +697,8 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/platform-services/ingress/**
-              - terraform/modules/component/**
+              - terraform/platform-services/ingress/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: stg
       plan_needs:
@@ -629,13 +715,13 @@ include:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/platform-services/ingress/**
-              - terraform/modules/component/**
+              - terraform/platform-services/ingress/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/platform-services/ingress/**
-              - terraform/modules/component/**
+              - terraform/platform-services/ingress/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: platform-services
     local: gitlab-templates/profile-tofu/template.yml
@@ -644,21 +730,22 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/security/certs/**
-              - terraform/modules/component/**
+              - terraform/security/certs/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: dev
+      plan_needs: []
       rules:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/security/certs/**
-              - terraform/modules/component/**
+              - terraform/security/certs/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/security/certs/**
-              - terraform/modules/component/**
+              - terraform/security/certs/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: security
     local: gitlab-templates/profile-tofu/template.yml
@@ -667,21 +754,22 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/security/certs/**
-              - terraform/modules/component/**
+              - terraform/security/certs/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: stg
+      plan_needs: []
       rules:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/security/certs/**
-              - terraform/modules/component/**
+              - terraform/security/certs/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/security/certs/**
-              - terraform/modules/component/**
+              - terraform/security/certs/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: security
     local: gitlab-templates/profile-tofu/template.yml
@@ -690,21 +778,22 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/security/iam/**
-              - terraform/modules/component/**
+              - terraform/security/iam/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: dev
+      plan_needs: []
       rules:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/security/iam/**
-              - terraform/modules/component/**
+              - terraform/security/iam/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/security/iam/**
-              - terraform/modules/component/**
+              - terraform/security/iam/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: security
     local: gitlab-templates/profile-tofu/template.yml
@@ -713,21 +802,22 @@ include:
       deploy_rules:
         - changes:
             paths:
-              - terraform/security/iam/**
-              - terraform/modules/component/**
+              - terraform/security/iam/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       deployment: stg
+      plan_needs: []
       rules:
         - changes:
             compare_to: $CI_DEFAULT_BRANCH
             paths:
-              - terraform/security/iam/**
-              - terraform/modules/component/**
+              - terraform/security/iam/**/*
+              - terraform/modules/component/**/*
           if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
         - changes:
             paths:
-              - terraform/security/iam/**
-              - terraform/modules/component/**
+              - terraform/security/iam/**/*
+              - terraform/modules/component/**/*
           if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       stack: security
     local: gitlab-templates/profile-tofu/template.yml

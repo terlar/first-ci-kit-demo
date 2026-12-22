@@ -14,6 +14,8 @@
 
     github-actions = {
       defaultRunsOn = "ubuntu-latest";
+      stepBlocks.mode = "native";
+      changes.mode = "native";
       summaryJob.enable = true;
       settings = {
         name = "CI";

@@ -7,8 +7,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - env:
-          DIFF_PATHS: |-
+      - id: diff
+        uses: ./.github/actions/first-ci-kit-changes
+        with:
+          force-run-all: ${{ inputs.force_run_all }}
+          paths: |-
+            checks:terraform/**/*.tf|dev/ci/**|**/*.sh|docs/**|README.md
+            checks-docs:docs/**|README.md|dev/ci/**
+            checks-shell:**/*.sh|dev/ci/**
+            checks-tf:terraform/**/*.tf|dev/ci/**
             cluster_control-plane_dev:terraform/cluster/control-plane/**|terraform/modules/component/**
             cluster_control-plane_stg:terraform/cluster/control-plane/**|terraform/modules/component/**
             cluster_node-pools_dev:terraform/cluster/node-pools/**|terraform/modules/component/**
@@ -35,100 +42,32 @@ jobs:
             security_certs_stg:terraform/security/certs/**|terraform/modules/component/**
             security_iam_dev:terraform/security/iam/**|terraform/modules/component/**
             security_iam_stg:terraform/security/iam/**|terraform/modules/component/**
-          FORCE_RUN_ALL: ${{ inputs.force_run_all }}
-          GITHUB_EVENT_AFTER: ${{ github.event.after }}
-          GITHUB_EVENT_BEFORE: ${{ github.event.before }}
-        id: diff
-        run: |
-          case "$GITHUB_EVENT_NAME" in
-          push)
-          	first_commit="$GITHUB_EVENT_BEFORE"
-          	last_commit="$GITHUB_EVENT_AFTER"
-          	git fetch origin "$first_commit"
-          	;;
-          pull_request)
-          	first_commit="origin/$GITHUB_BASE_REF"
-          	last_commit="origin/$GITHUB_HEAD_REF"
-          	git fetch origin "$GITHUB_BASE_REF" "$GITHUB_HEAD_REF"
-          	;;
-          workflow_dispatch)
-          	change_lines=()
-          	for p in $DIFF_PATHS; do
-          		group="${p%:*}"
-          		if [[ "${FORCE_RUN_ALL:-}" == "true" ]]; then
-          			change_lines+=("\"$group\":true")
-          		else
-          			change_lines+=("\"$group\":false")
-          		fi
-          	done
-          	change_object_body="$(printf '%s\n' "${change_lines[@]}" | paste -sd,)"
-          	echo "changes={$change_object_body}" >>"$GITHUB_OUTPUT"
-          	if [[ "${FORCE_RUN_ALL:-}" == "true" ]]; then
-          		echo "## All jobs affected (change detection skipped)" >>"$GITHUB_STEP_SUMMARY"
-          	else
-          		echo "## No jobs affected (set force_run_all to run all jobs)" >>"$GITHUB_STEP_SUMMARY"
-          	fi
-          	exit 0
-          	;;
-          esac
-
-          files=$(git diff --name-only --diff-filter=d "${first_commit}" "${last_commit}")
-          change_lines=()
-          for p in $DIFF_PATHS; do
-          	group="${p%:*}"
-          	pattern="${p##*:}"
-          	# Convert glob pattern to ERE for grep.
-          	# Use placeholders for ** patterns first, then convert *, then restore
-          	# placeholders — this prevents the * in ERE replacements (e.g. .*)
-          	# from being incorrectly re-converted by the s|\*|[^/]*| step.
-          	#   /**/   →  /(.*/)?   (zero or more intermediate directories)
-          	#   /**    →  (/.*)?    (optional slash + anything, at end)
-          	#   **/    →  (.*/)?    (zero or more leading directories)
-          	#   **     →  .*        (any characters including slashes)
-          	#   *      →  [^/]*     (any characters within a single path component)
-          	#   .      →  \.        (literal dot)
-          	regex=$(printf '%s' "$pattern" |
-          		sed \
-          			-e 's/\./\\./g' \
-          			-e 's|/\*\*/|__DIRANY__|g' \
-          			-e 's|/\*\*|__SLASHANY__|g' \
-          			-e 's|\*\*/|__ANYSLASH__|g' \
-          			-e 's|\*\*|__ANYANY__|g' \
-          			-e 's|\*|[^/]*|g' \
-          			-e 's|__DIRANY__|/(.*/)?|g' \
-          			-e 's|__SLASHANY__|(/.*)?|g' \
-          			-e 's|__ANYSLASH__|(.*/)?|g' \
-          			-e 's|__ANYANY__|.*|g')
-          	if echo "$files" | grep -qE "^(${regex})$"; then
-          		change_lines+=("\"$group\":true")
-          	else
-          		change_lines+=("\"$group\":false")
-          	fi
-          done
-
-          change_object_body="$(printf '%s\n' "${change_lines[@]}" | paste -sd,)"
-          echo "changes={$change_object_body}" >>"$GITHUB_OUTPUT"
-
-          affected_jobs=()
-          for line in "${change_lines[@]}"; do
-          	if [[ "$line" == *":true"* ]]; then
-          		affected_jobs+=("${line//\"/}")
-          		affected_jobs[-1]="${affected_jobs[-1]%:*}"
-          	fi
-          done
-
-          if [[ ${#affected_jobs[@]} -gt 0 ]]; then
-          	echo "Affected jobs (${#affected_jobs[@]}):"
-          	printf '  %s\n' "${affected_jobs[@]}"
-          	{
-          		echo "## Affected jobs (${#affected_jobs[@]})"
-          		printf -- '- %s\n' "${affected_jobs[@]}"
-          	} >>"$GITHUB_STEP_SUMMARY"
-          else
-          	echo "No affected jobs."
-          	echo "## No affected jobs" >>"$GITHUB_STEP_SUMMARY"
-          fi
-        shell: bash
+  checks:
+    env:
+      check: ${{ matrix.check }}
+      variant: ${{ matrix.variant }}
+    if: ${{ fromJSON(needs.changes.outputs.changes)['checks'] == true }}
+    name: checks (${{ matrix.variant }})
+    needs:
+      - changes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - if: ${{ !matrix.changes-key || fromJSON(needs.changes.outputs.changes)[matrix.changes-key] == true }}
+        run: echo running check ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - changes-key: checks-docs
+            check: docs
+            variant: docs
+          - changes-key: checks-shell
+            check: shell
+            variant: shell
+          - changes-key: checks-tf
+            check: tf
+            variant: tf
   cluster_control-plane_dev:
     if: ${{ always() && fromJSON(needs.changes.outputs.changes)['cluster_control-plane_dev'] == true && (needs.networking_dns_dev.result == 'success' || needs.networking_dns_dev.result == 'skipped') && (needs.networking_vpc_dev.result == 'success' || needs.networking_vpc_dev.result == 'skipped') }}
     needs:
@@ -483,6 +422,7 @@ jobs:
     if: ${{ always() }}
     needs:
       - changes
+      - checks
       - cluster_control-plane_dev
       - cluster_control-plane_stg
       - cluster_node-pools_dev
