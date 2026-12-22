@@ -33,7 +33,9 @@
 
     github-actions = {
       defaultRunsOn = "ubuntu-latest";
+      stepBlocks.mode = "native";
       changes.enable = true;
+      changes.mode = "native";
       # The profile installs Nix on the runner; the nixos/nix image is GitLab-only.
       images.enable = false;
     };
