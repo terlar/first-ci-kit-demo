@@ -1,14 +1,20 @@
 jobs:
   mirror:
     env:
-      GITLAB_MIRROR_TOKEN: ${{ secrets.GITLAB_MIRROR_TOKEN }}
+      GITLAB_MIRROR_SSH_KEY: ${{ secrets.GITLAB_MIRROR_SSH_KEY }}
     environment: gitlab
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - run: git push "https://oauth2:${GITLAB_MIRROR_TOKEN}@gitlab.com/terlar/first-ci-kit-demo.git" HEAD:refs/heads/main
+      - run: |
+          install -d -m 700 ~/.ssh
+          echo 'gitlab.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAfuCHKVTjquxvt6CM6tdG4SLp1Btn/nOeHHE5UOzRdf' > ~/.ssh/known_hosts
+          printf '%s\n' "$GITLAB_MIRROR_SSH_KEY" > ~/.ssh/mirror_key
+          chmod 600 ~/.ssh/mirror_key
+          GIT_SSH_COMMAND='ssh -i ~/.ssh/mirror_key -o IdentitiesOnly=yes' \
+            git push git@gitlab.com:terlar/first-ci-kit-demo.git HEAD:refs/heads/main
 name: Mirror
 "on":
   push:
