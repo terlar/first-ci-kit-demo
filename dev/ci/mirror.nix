@@ -1,6 +1,7 @@
 {
   # Keeps the GitLab copy of this repository in sync with GitHub.
-  # Needs the secret GITLAB_MIRROR_TOKEN in the gitlab environment (GitLab access token, write_repository).
+  # Needs the secret GITLAB_MIRROR_SSH_KEY in the gitlab environment: the private half of a
+  # GitLab deploy key with write access, allowed to push to main.
   first-ci-kit.pipelines.mirror = {
     gitlab-ci.generate = false;
 
@@ -13,9 +14,16 @@
       branches.main.triggers.onPush = true;
       checkout.fetchDepth = 0;
       github-actions.environment = "gitlab";
-      env.GITLAB_MIRROR_TOKEN = "\${{ secrets.GITLAB_MIRROR_TOKEN }}";
+      env.GITLAB_MIRROR_SSH_KEY = "\${{ secrets.GITLAB_MIRROR_SSH_KEY }}";
       commands = [
-        "git push \"https://oauth2:\${GITLAB_MIRROR_TOKEN}@gitlab.com/terlar/first-ci-kit-demo.git\" HEAD:refs/heads/main"
+        ''
+          install -d -m 700 ~/.ssh
+          echo 'gitlab.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAfuCHKVTjquxvt6CM6tdG4SLp1Btn/nOeHHE5UOzRdf' > ~/.ssh/known_hosts
+          printf '%s\n' "$GITLAB_MIRROR_SSH_KEY" > ~/.ssh/mirror_key
+          chmod 600 ~/.ssh/mirror_key
+          GIT_SSH_COMMAND='ssh -i ~/.ssh/mirror_key -o IdentitiesOnly=yes' \
+            git push git@gitlab.com:terlar/first-ci-kit-demo.git HEAD:refs/heads/main
+        ''
       ];
     };
   };
